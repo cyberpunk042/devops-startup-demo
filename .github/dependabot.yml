@@ -1,0 +1,26 @@
+# Weekly, grouped, with a 7-day cooldown so brand-new releases (and the
+# occasional compromised one) have time to be noticed before they land here.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule: { interval: weekly, day: monday }
+    cooldown: { default-days: 7 }
+    groups:
+      production: { dependency-type: production, update-types: [minor, patch] }
+      development: { dependency-type: development, update-types: [minor, patch] }
+    commit-message: { prefix: "deps" }
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly, day: monday }
+    cooldown: { default-days: 7 }
+    groups:
+      actions: { patterns: ["*"] }
+    commit-message: { prefix: "ci(deps)" }
+
+  - package-ecosystem: docker
+    directory: /
+    schedule: { interval: weekly, day: monday }
+    cooldown: { default-days: 7 }
+    commit-message: { prefix: "build(deps)" }

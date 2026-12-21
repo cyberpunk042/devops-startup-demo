@@ -1,0 +1,30 @@
+{
+  "name": "node-service",
+  "version": "1.0.0",
+  "description": "A minimal HTTP service that meets the DevOps pipelines' application contract, for trying them end to end.",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
+    "test": "node --test \"test/unit/**/*.test.ts\"",
+    "test:integration": "node --test \"test/integration/**/*.test.ts\"",
+    "db:migrate": "node scripts/migrate.ts",
+    "start": "node dist/server.js"
+  },
+  "dependencies": {
+    "pg": "8.23.1"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@types/node": "26.6.12",
+    "@types/pg": "8.23.1",
+    "eslint": "10.17.0",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.76.0"
+  }
+}

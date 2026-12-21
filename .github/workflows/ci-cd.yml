@@ -1,0 +1,188 @@
+# =============================================================================
+# DevOps — Startup tier: one workflow from pull request to production
+#
+#   verify  (every PR and push)       lint · type-check · unit tests
+#   image   (main only)               build once, push to Artifact Registry by digest
+#   deploy  (main only, production)   Cloud Run revision with NO traffic
+#                                     → smoke-test its private tag URL
+#                                     → move 100 % traffic to that exact revision
+#
+# A failing smoke test leaves traffic on the previous revision: there is
+# nothing to roll back. Authentication to Google Cloud uses GitHub OIDC
+# (Workload Identity Federation); no long-lived key exists anywhere.
+#
+# Branch protection / ruleset: require the "verify" check.
+# Every action is pinned to a full commit SHA; Dependabot keeps pins current.
+# =============================================================================
+name: ci-cd
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# Deny-all at workflow level; each job grants the minimum it needs.
+permissions: {}
+
+concurrency:
+  # PRs: newest commit wins. main: deployments queue instead of cancelling,
+  # so a half-finished rollout is never interrupted.
+  group: ci-cd-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # Non-secret identifiers live in repository/environment *variables*.
+  REGION: ${{ vars.GCP_REGION }}
+  SERVICE: ${{ vars.CLOUD_RUN_SERVICE }}
+  IMAGE: ${{ vars.GCP_REGION }}-docker.pkg.dev/${{ vars.GCP_PROJECT_ID }}/${{ vars.GAR_REPOSITORY }}/${{ vars.CLOUD_RUN_SERVICE }}
+
+jobs:
+  # ---------------------------------------------------------------------------
+  # Fast feedback on every change. No credentials of any kind.
+  # ---------------------------------------------------------------------------
+  verify:
+    name: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      # --ignore-scripts: dependency install hooks never run in CI.
+      - run: npm ci --ignore-scripts
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+
+  # ---------------------------------------------------------------------------
+  # Build once. The digest produced here is the only thing ever deployed.
+  # ---------------------------------------------------------------------------
+  image:
+    name: Build & push image
+    needs: verify
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write # OIDC → Workload Identity Federation
+    outputs:
+      image-ref: ${{ env.IMAGE }}@${{ steps.build.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - id: auth
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOY_SA }}
+          token_format: access_token
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ${{ vars.GCP_REGION }}-docker.pkg.dev
+          username: oauth2accesstoken
+          password: ${{ steps.auth.outputs.access_token }}
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          push: true
+          tags: ${{ env.IMAGE }}:${{ github.sha }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          # Layer cache in the GitHub Actions cache: rebuilds touch only
+          # the layers that changed.
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  # ---------------------------------------------------------------------------
+  # Deploy dark, test, then shift traffic. The "production" environment holds
+  # the deployment history and can add reviewers later without YAML changes.
+  # ---------------------------------------------------------------------------
+  deploy:
+    name: Deploy to production
+    needs: image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment:
+      name: production
+      url: ${{ steps.promote.outputs.url }}
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOY_SA }}
+
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+
+      # New revision, zero traffic, reachable only through its tag URL.
+      - uses: google-github-actions/deploy-cloudrun@2028e2d7d30a78c6910e0632e48dd561b064884d # v3.0.1
+        with:
+          service: ${{ env.SERVICE }}
+          region: ${{ env.REGION }}
+          image: ${{ needs.image.outputs.image-ref }}
+          no_traffic: true
+          tag: candidate
+          flags: --service-account=${{ vars.CLOUD_RUN_RUNTIME_SA }}
+
+      - name: Resolve candidate revision
+        id: revision
+        run: |
+          set -euo pipefail
+          svc=$(gcloud run services describe "$SERVICE" --region "$REGION" --format=json)
+          echo "name=$(jq -r '.status.traffic[] | select(.tag=="candidate") | .revisionName' <<<"$svc")" >> "$GITHUB_OUTPUT"
+          echo "url=$(jq -r '.status.traffic[] | select(.tag=="candidate") | .url' <<<"$svc")" >> "$GITHUB_OUTPUT"
+
+      - name: Smoke test candidate
+        env:
+          CANDIDATE_URL: ${{ steps.revision.outputs.url }}
+        run: ./scripts/smoke-test.sh "$CANDIDATE_URL"
+
+      - name: Shift 100 % traffic to the tested revision
+        id: promote
+        env:
+          REVISION: ${{ steps.revision.outputs.name }}
+        run: |
+          set -euo pipefail
+          gcloud run services update-traffic "$SERVICE" --region "$REGION" \
+            --to-revisions "${REVISION}=100"
+          echo "url=$(gcloud run services describe "$SERVICE" --region "$REGION" --format='value(status.url)')" >> "$GITHUB_OUTPUT"
+
+      - name: Summary
+        if: always()
+        env:
+          IMAGE_REF: ${{ needs.image.outputs.image-ref }}
+          REVISION: ${{ steps.revision.outputs.name }}
+          OUTCOME: ${{ job.status }}
+        run: |
+          {
+            echo "### Deployment: ${OUTCOME}"
+            echo "| | |"
+            echo "|---|---|"
+            echo "| Image | \`${IMAGE_REF}\` |"
+            echo "| Revision | \`${REVISION:-not created}\` |"
+          } >> "$GITHUB_STEP_SUMMARY"
