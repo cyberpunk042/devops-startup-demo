@@ -26,7 +26,7 @@ It holds exactly what the tutorial's §2 copies: the [pipeline](https://github.c
 | §9 Second push: `ci-cd` workflow | ❌ then ✅ (see §2 below) | [Failed: run 50833564533](https://github.com/cyberpunk042/devops-startup-demo/actions/runs/50833564533) · [Passed: run 50835082218](https://github.com/cyberpunk042/devops-startup-demo/actions/runs/50835082218) |
 | Pull request path: read-only plan with `tf-plan` | ✅ the identity works; the first plan found drift (see §2, finding 4) | [Plan, run 50836905303](https://github.com/cyberpunk042/devops-startup-demo/actions/runs/50836905303): `service_account: tf-plan@…`, `Plan: 0 to add, 1 to change, 0 to destroy` |
 | After the label fix: apply, then deploy | ✅ the label stays `managed-by: terraform` after a deploy | [Apply, run 50837422195](https://github.com/cyberpunk042/devops-startup-demo/actions/runs/50837422195) · [Deploy, run 50837668581](https://github.com/cyberpunk042/devops-startup-demo/actions/runs/50837668581) |
-| Pull request path, again | the plan of the pull request that added this file, on its last commit | Expected: `No changes.` |
+| Pull request path, again | ✅ `No changes. Your infrastructure matches the configuration.` | [Plan, run 50838162894](https://github.com/cyberpunk042/devops-startup-demo/actions/runs/50838162894) |
 
 ### §8, the `terraform` workflow's apply (log extract)
 
