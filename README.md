@@ -10,7 +10,7 @@ It holds exactly what the tutorial's §2 copies: the [pipeline](https://github.c
 | Cloud | Google Cloud, a new project (`devops-startup-demo-jfm`), region `northamerica-northeast1` |
 | Identity used by hand | A separate Google account that owns only this project, signed in for the bootstrap (§4–§6) only |
 | GitHub | This public repository, on GitHub Free |
-| Afterwards | The Google Cloud project is deleted, and this repository is archived (read-only) |
+| Afterwards | The Google Cloud project was deleted on 2026-12-21 and the sign-ins revoked (tutorial §11). The workflows' runs and logs above stay as the record; new runs fail, because the project no longer exists. |
 
 ---
 
