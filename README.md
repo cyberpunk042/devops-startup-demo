@@ -24,7 +24,9 @@ It holds exactly what the tutorial's §2 copies: the [pipeline](https://github.c
 | §7 GitHub settings | ✅ 7 variables, environments `infrastructure` and `production`, each limited to `main` | Set with `gh`, as the tutorial shows |
 | §8 First push: `terraform` workflow | ✅ checks, then **Apply** through OIDC, no stored key: 10 resources added | [Run 50832724253](https://github.com/cyberpunk042/devops-startup-demo/actions/runs/50832724253) |
 | §9 Second push: `ci-cd` workflow | ❌ then ✅ (see §2 below) | [Failed: run 50833564533](https://github.com/cyberpunk042/devops-startup-demo/actions/runs/50833564533) · [Passed: run 50835082218](https://github.com/cyberpunk042/devops-startup-demo/actions/runs/50835082218) |
-| Pull request path: read-only plan with `tf-plan` | the pull request that added this file | Its checks: `verify`, `Format, validate, test, lint, scan`, `Plan` |
+| Pull request path: read-only plan with `tf-plan` | ✅ the identity works; the first plan found drift (see §2, finding 4) | [Plan, run 50836905303](https://github.com/cyberpunk042/devops-startup-demo/actions/runs/50836905303): `service_account: tf-plan@…`, `Plan: 0 to add, 1 to change, 0 to destroy` |
+| After the label fix: apply, then deploy | ✅ the label stays `managed-by: terraform` after a deploy | [Apply, run 50837422195](https://github.com/cyberpunk042/devops-startup-demo/actions/runs/50837422195) · [Deploy, run 50837668581](https://github.com/cyberpunk042/devops-startup-demo/actions/runs/50837668581) |
+| Pull request path, again | the plan of the pull request that added this file, on its last commit | Expected: `No changes.` |
 
 ### §8, the `terraform` workflow's apply (log extract)
 
@@ -61,11 +63,19 @@ The image is deployed by digest, never by tag. The new revision gets no traffic 
 
 ## 2. What the real run found, and how it was fixed
 
-Static checks (lint, `terraform validate`, unit tests, Trivy, TFLint) had all passed. The real run still found three problems. Each one was fixed in the portfolio, in [cyberpunk042/portfolio#46](https://github.com/cyberpunk042/portfolio/pull/46).
+Static checks (lint, `terraform validate`, unit tests, Trivy, TFLint) had all passed. The real run still found four problems. Each one was fixed in the portfolio, in [cyberpunk042/portfolio#46](https://github.com/cyberpunk042/portfolio/pull/46).
 
 1. **Cloud Run reserves `/healthz`.** The first deploy failed with `/healthz never matched ^200$ (last: 404)`. The candidate revision was Ready, but no request reached the container: Google's front end answered the 404 itself. Google documents this under [Known issues → Reserved URL paths](https://cloud.google.com/run/docs/known-issues#ah): "we recommend avoiding all paths that end in z". Traffic stayed on the previous revision, so nothing broke. The health route is now `/health`, in commit `cfe638a` here and in every Google Cloud example of the portfolio. A test there now refuses `/healthz`, `/readyz` and `/livez`.
 2. **GitHub plan.** The tutorial created a *private* repository. On GitHub Free, environments and deployment branch rules work only in public repositories, so this repository was made public. Each tutorial now says which plan its settings need.
 3. **One approval, one person.** The ruleset in §9 asked for 1 approval, which a person working alone cannot give: GitHub does not let a pull request's author approve it. The tutorial now says to use 0 in that case.
+4. **Every deploy undid a Terraform label.** The first pull request's plan wanted to change the service right after a deploy: `~ "managed-by" = "github-actions" -> "terraform"`. The deploy action adds `managed-by: github-actions` unless `skip_default_labels` is true, while Terraform's provider labels the same service `managed-by: terraform`. Every plan would have shown a change, and every apply would have undone the deploy's label. The deploy now skips the default labels and sets only `commit-sha` (commit `79c131c`). After one apply, the next deploy left the label alone:
+
+   ```text
+   --update-labels ^,^commit-sha=79c131c3ea7b3de7f787e257a73a74a32eca92bf
+   labels: commit-sha=79c131c…;goog-terraform-provisioned=true;managed-by=terraform;stack=app
+   ok   /health → 200 (attempt 1)
+   100% web-00005-gah
+   ```
 
 ---
 
