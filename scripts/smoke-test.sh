@@ -4,7 +4,7 @@
 #   scripts/smoke-test.sh BASE_URL
 #
 # Checks, with retries while the revision warms up:
-#   1. GET  BASE_URL/healthz   → HTTP 200
+#   1. GET  BASE_URL/health    → HTTP 200
 #   2. GET  BASE_URL/          → HTTP 2xx/3xx
 #
 # Optional environment:
@@ -39,6 +39,6 @@ check() {
   return 1
 }
 
-check /healthz '^200$'
+check /health '^200$'
 check / '^[23][0-9][0-9]$'
 echo "Smoke test passed for ${base_url}"

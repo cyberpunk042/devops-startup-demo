@@ -17,8 +17,8 @@ after(() => {
   server.close();
 });
 
-test("GET /healthz answers 200", async () => {
-  const res = await fetch(`${base}/healthz`);
+test("GET /health answers 200", async () => {
+  const res = await fetch(`${base}/health`);
   assert.equal(res.status, 200);
   assert.deepEqual(await res.json(), { status: "ok" });
 });
