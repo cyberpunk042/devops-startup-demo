@@ -71,4 +71,4 @@ Static checks (lint, `terraform validate`, unit tests, Trivy, TFLint) had all pa
 
 ## 3. Reproduce it
 
-Follow the [tutorial](https://github.com/cyberpunk042/portfolio/blob/main/catalog/infrastructure/devops/startup/TUTORIAL.md). Expect about an hour, and a few cents of Google Cloud usage while it runs. §11 deletes everything.
+Follow the [tutorial](https://github.com/cyberpunk042/portfolio/blob/main/catalog/infrastructure/devops/startup/TUTORIAL.md). Its §1 states the time and cost; its §11 deletes everything.
